@@ -101,6 +101,19 @@ public class DatabaseOptions {
     )
     public boolean showSQL = false;
 
+    @Option(
+            names = {"--generate-statistics"},
+            description = "Enable Hibernate statistics and session metrics logging for this run."
+    )
+    public Boolean generateStatistics;
+
+    @Option(
+            names = {"--log-slow-query"},
+            paramLabel = "<milliseconds>",
+            description = "Log SQL statements that take longer than the specified number of milliseconds."
+    )
+    public Long logSlowQuery;
+
     public <T extends DatabaseConfiguration> T applyToConfiguration(final T configuration) {
         //noinspection unchecked
         return (T) configuration
@@ -113,7 +126,9 @@ public class DatabaseOptions {
                 .withDatabaseSchema(this.schema)
                 .withDatabaseConnectionString(this.connectionString)
                 .withLoadJDBCDrivers(this.loadJDBCDrivers)
-                .withShowSQL(this.showSQL);
+                                .withShowSQL(this.showSQL)
+                                .withGenerateStatistics(this.generateStatistics)
+                                .withLogSlowQuery(this.logSlowQuery);
     }
 
 }

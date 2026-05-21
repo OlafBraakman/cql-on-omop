@@ -2,6 +2,7 @@ package de.umg.minai.cqlonomop.engine;
 
 import OMOP.MappingInfo;
 import OMOP.v54.Concept;
+import de.umg.minai.cqlonomop.profiling.ProfileStats;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.TypedQuery;
 import jakarta.persistence.criteria.*;
@@ -37,24 +38,48 @@ public class OMOPRetrieveProvider implements RetrieveProvider {
 
         private final Predicate<Object> codeFilter;
 
+        private final String dataType;
+
+        private final String contextPath;
+
+        private final String codePath;
+
         private List<Object> cache = null;
 
         public RetrieveResult(final TypedQuery<?> query,
-                              final Predicate<Object> codeFilter) {
+                              final Predicate<Object> codeFilter,
+                              final String dataType,
+                              final String contextPath,
+                              final String codePath) {
             this.query = query;
             this.codeFilter = codeFilter;
+            this.dataType = dataType;
+            this.contextPath = contextPath;
+            this.codePath = codePath;
         }
 
-        public RetrieveResult(TypedQuery<?> query) { this(query, null); }
+        public RetrieveResult(TypedQuery<?> query,
+                              final String dataType,
+                              final String contextPath,
+                              final String codePath) {
+            this(query, null, dataType, contextPath, codePath);
+        }
 
         @Override
         public Iterator<Object> iterator() {
             if (cache == null) {
-                Stream<?> stream = query.getResultStream();
-                if (this.codeFilter != null) {
-                    stream = stream.filter(this.codeFilter);
+                final var retrieveScope = ProfileStats.openRetrieve(this.dataType, this.contextPath, this.codePath);
+                try {
+                    Stream<?> stream = query.getResultStream();
+                    if (this.codeFilter != null) {
+                        stream = stream.filter(this.codeFilter);
+                    }
+                    cache = stream.collect(Collectors.toList());
+                    retrieveScope.close();
+                } catch (Exception e) {
+                    retrieveScope.closeWithError(e);
+                    throw e;
                 }
-                cache = stream.collect(Collectors.toList());
             }
             return cache.iterator();
         }
@@ -109,7 +134,7 @@ public class OMOPRetrieveProvider implements RetrieveProvider {
         }
 
         final var query = entityManager.createQuery(criteriaQuery);
-        return new RetrieveResult(query);
+        return new RetrieveResult(query, dataType, contextPath, codePath);
     }
 
     private CriteriaQuery<?> dataTypeCriteria(final String dataType) {

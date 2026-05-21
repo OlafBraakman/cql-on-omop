@@ -2,6 +2,7 @@ package de.umg.minai.cqlonomop.engine;
 
 import OMOP.MappingInfo;
 import de.umg.minai.cqlonomop.database.ConnectionFactory;
+import de.umg.minai.cqlonomop.profiling.ProfileStats;
 import jakarta.persistence.EntityManager;
 import org.apache.commons.lang3.tuple.Pair;
 import org.cqframework.cql.cql2elm.*;
@@ -197,6 +198,7 @@ public class CQLonOMOPEngine {
                     ? Set.of(CqlEngine.Options.EnableProfiling)
                     : Set.<CqlEngine.Options>of();
             final var engine = new CqlEngine(environment, options);
+            ProfileStats.installCacheInstrumentation(engine);
             return continuation.apply(new EngineSession(engine, session, entityManager));
         }
     }

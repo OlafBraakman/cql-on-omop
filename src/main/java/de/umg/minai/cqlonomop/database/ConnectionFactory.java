@@ -1,6 +1,7 @@
 package de.umg.minai.cqlonomop.database;
 
 import OMOP.MappingInfo;
+import de.umg.minai.cqlonomop.profiling.ProfilingDriver;
 import org.hibernate.SessionFactory;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -14,11 +15,19 @@ import java.sql.DriverManager;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.ServiceLoader;
+import java.util.logging.Level;
 
 import static org.hibernate.cfg.JdbcSettings.*;
 import static org.hibernate.cfg.MappingSettings.DEFAULT_SCHEMA;
 
 public class ConnectionFactory {
+
+    private static final String HIBERNATE_GENERATE_STATISTICS = "hibernate.generate_statistics";
+    private static final String HIBERNATE_LOG_SLOW_QUERY = "hibernate.log_slow_query";
+    private static final String HIBERNATE_STAT_LOGGER = "org.hibernate.stat";
+    private static final String HIBERNATE_SESSION_METRICS_LOGGER =
+            "org.hibernate.engine.internal.StatisticalLoggingSessionEventListener";
+    private static final String HIBERNATE_SLOW_QUERY_LOGGER = "org.hibernate.SQL_SLOW";
 
     private final static Logger logger = LoggerFactory.getLogger(ConnectionFactory.class);
 
@@ -61,6 +70,17 @@ public class ConnectionFactory {
         // Configure Hibernate
         final var config = new org.hibernate.cfg.Configuration();
         config.configure("de/umg/minai/cqlonomop/hibernate.cfg.xml");
+        final var generateStatistics = configuration.getGenerateStatistics() != null
+                ? configuration.getGenerateStatistics()
+                : Boolean.getBoolean(HIBERNATE_GENERATE_STATISTICS);
+        config.setProperty(HIBERNATE_GENERATE_STATISTICS, Boolean.toString(generateStatistics));
+        final var slowQueryThreshold = configuration.getLogSlowQuery() != null
+                ? String.valueOf(configuration.getLogSlowQuery())
+                : System.getProperty(HIBERNATE_LOG_SLOW_QUERY);
+        configureHibernateLogging(generateStatistics, slowQueryThreshold);
+        if (slowQueryThreshold != null && !slowQueryThreshold.isBlank()) {
+            config.setProperty(HIBERNATE_LOG_SLOW_QUERY, slowQueryThreshold);
+        }
         final var connectionURL = configuration.getDatabaseConnectionString() != null
                 ? configuration.getDatabaseConnectionString()
                 : String.format("jdbc:%s://%s:%d/%s",
@@ -69,7 +89,14 @@ public class ConnectionFactory {
                 configuration.getDatabasePort(),
                 configuration.getDatabaseName());
 
-        config.setProperty(JAKARTA_JDBC_URL, connectionURL);
+        final var effectiveConnectionURL = configuration.getProfileStatsPath() != null
+            ? ProfilingDriver.withProfilingPrefix(connectionURL)
+            : connectionURL;
+
+        config.setProperty(JAKARTA_JDBC_URL, effectiveConnectionURL);
+        if (configuration.getProfileStatsPath() != null) {
+            config.setProperty(JAKARTA_JDBC_DRIVER, ProfilingDriver.class.getName());
+        }
         config.setProperty(JAKARTA_JDBC_USER, configuration.getDatabaseUser());
         final var password = configuration.getDatabasePassword();
         if (password != null) {
@@ -81,6 +108,29 @@ public class ConnectionFactory {
         mappingInfo.getDataTypeInfos().forEach(
                 (name, info) -> config.addAnnotatedClass(info.getClazz()));
         return config.buildSessionFactory();
+    }
+
+    private static void configureHibernateLogging(final boolean generateStatistics,
+                                                  final String slowQueryThreshold) {
+        final var logManager = java.util.logging.LogManager.getLogManager();
+        final var rootLogger = logManager.getLogger("");
+
+        if (generateStatistics) {
+            LoggerFactory.getLogger(HIBERNATE_STAT_LOGGER);
+            LoggerFactory.getLogger(HIBERNATE_SESSION_METRICS_LOGGER);
+            for (var handler : rootLogger.getHandlers()) {
+                if (handler.getLevel().intValue() > Level.FINE.intValue()) {
+                    handler.setLevel(Level.FINE);
+                }
+            }
+            logManager.getLogger(HIBERNATE_STAT_LOGGER).setLevel(Level.FINE);
+            logManager.getLogger(HIBERNATE_SESSION_METRICS_LOGGER).setLevel(Level.INFO);
+        }
+
+        if (slowQueryThreshold != null && !slowQueryThreshold.isBlank()) {
+            LoggerFactory.getLogger(HIBERNATE_SLOW_QUERY_LOGGER);
+            logManager.getLogger(HIBERNATE_SLOW_QUERY_LOGGER).setLevel(Level.INFO);
+        }
     }
 
 }

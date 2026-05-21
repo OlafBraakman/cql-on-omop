@@ -1,5 +1,6 @@
 package de.umg.minai.cqlonomop.engine;
 
+import de.umg.minai.cqlonomop.profiling.ProfileStats;
 import org.cqframework.cql.cql2elm.LibrarySourceProvider;
 import org.hl7.elm.r1.FunctionDef;
 import org.hl7.elm.r1.VersionedIdentifier;
@@ -139,18 +140,26 @@ public class MapReduceEngine extends CQLonOMOPEngine {
             try {
                 iterable.forEach(oneContextObject ->
                         executor.submit(() -> {
-                            internalEvaluate(library,
-                                    oneContextObject,
-                                    parameterBindings,
-                                    initialCache,
-                                    outcome -> {
-                                        final var intermediateResult = mapper.apply(oneContextObject, outcome);
-                                        if (intermediateResult != null) {
-                                            intermediateResults.put(oneContextObject, intermediateResult);
-                                        }
-                                        return intermediateResult;
-                                    });
-                            progress.release();
+                            final var contextScope = ProfileStats.openContext(oneContextObject);
+                            try {
+                                internalEvaluate(library,
+                                        oneContextObject,
+                                        parameterBindings,
+                                        initialCache,
+                                        outcome -> {
+                                            final var intermediateResult = mapper.apply(oneContextObject, outcome);
+                                            if (intermediateResult != null) {
+                                                intermediateResults.put(oneContextObject, intermediateResult);
+                                            }
+                                            return intermediateResult;
+                                        });
+                                contextScope.close();
+                            } catch (Exception e) {
+                                contextScope.closeWithError(e);
+                                throw e;
+                            } finally {
+                                progress.release();
+                            }
                         }));
                 progress.acquire(objectCount);
             } catch (InterruptedException _e) {
@@ -176,10 +185,18 @@ public class MapReduceEngine extends CQLonOMOPEngine {
         } else {
             // Roundabout creation and population of the map is due to the fact that it has to be mutable.
             final var intermediate = new HashMap<Object, I>();
-            return internalEvaluate(library, contextObject, parameterBindings, initialCache, outcome -> {
-                intermediate.put(contextObject, mapper.apply(contextObject, outcome));
-                return reducer.apply(intermediate);
-            });
+            final var contextScope = ProfileStats.openContext(contextObject);
+            try {
+                final var result = internalEvaluate(library, contextObject, parameterBindings, initialCache, outcome -> {
+                    intermediate.put(contextObject, mapper.apply(contextObject, outcome));
+                    return reducer.apply(intermediate);
+                });
+                contextScope.close();
+                return result;
+            } catch (Exception e) {
+                contextScope.closeWithError(e);
+                throw e;
+            }
         }
     }
 

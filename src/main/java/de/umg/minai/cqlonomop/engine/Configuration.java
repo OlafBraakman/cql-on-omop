@@ -57,4 +57,10 @@ public class Configuration extends DatabaseConfiguration {
         return this;
     }
 
+    @Override
+    public Configuration withProfileStatsPath(final Path profileStatsPath) {
+        super.withProfileStatsPath(profileStatsPath);
+        return this;
+    }
+
 }

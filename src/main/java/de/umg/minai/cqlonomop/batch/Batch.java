@@ -9,6 +9,7 @@ import de.umg.minai.cqlonomop.engine.CQLonOMOPEngine;
 import de.umg.minai.cqlonomop.engine.Configuration;
 import de.umg.minai.cqlonomop.engine.InMemoryLibrarySourceProvider;
 import de.umg.minai.cqlonomop.engine.MapReduceEngine;
+import de.umg.minai.cqlonomop.profiling.ProfileStats;
 import de.umg.minai.cqlonomop.terminal.*;
 import org.hl7.elm.r1.VersionedIdentifier;
 import org.jline.terminal.Terminal;
@@ -82,6 +83,14 @@ public class Batch implements Function<ResultSinkCommandAdapter, Integer> {
                     "the specified SVG file."
     )
     private Path profilePath;
+
+        @CommandLine.Option(
+            names = {"--profile-stats"},
+            paramLabel = "<txt-output-file>",
+            description = "Enable structured profiling stats output (JSON lines in text format) and write it to the " +
+                "specified file. The file must not exist."
+        )
+        private Path profileStatsPath;
 
     private enum ProgressOutput {
         NONE,
@@ -162,6 +171,16 @@ public class Batch implements Function<ResultSinkCommandAdapter, Integer> {
         }
         if (executionOptions != null) {
             configuration = executionOptions.applyToConfiguration(configuration);
+        }
+        configuration = configuration.withProfileStatsPath(profileStatsPath);
+        final var effectiveThreadCount = configuration.getThreadCount() != null
+                ? configuration.getThreadCount()
+                : Configuration.defaultThreadCount();
+        System.out.printf("Using %d worker threads%n", effectiveThreadCount);
+
+        ProfileStats profileStats = null;
+        if (profileStatsPath != null) {
+            profileStats = ProfileStats.start(profileStatsPath, configuration.getThreadCount());
         }
         // Load additional JDBC drivers if requested.
         final var driverLibraries = configuration.getLoadJDBCDrivers();
@@ -270,6 +289,15 @@ public class Batch implements Function<ResultSinkCommandAdapter, Integer> {
         } catch (final Exception e) {
             errorPresenter.presentError(e);
             // Note: overallSuccess remains false
+        } finally {
+            if (profileStats != null) {
+                try {
+                    profileStats.logRunEnd(overallSuccess);
+                    profileStats.close();
+                } catch (final Exception e) {
+                    throw new RuntimeException(String.format("Failed while finalizing profile stats: %s", e), e);
+                }
+            }
         }
         terminal.flush();
         return overallSuccess ? CommandLine.ExitCode.OK : CommandLine.ExitCode.SOFTWARE;

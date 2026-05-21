@@ -35,6 +35,12 @@ public class DatabaseConfiguration {
 
     private Boolean showSQL = false;
 
+    private Boolean generateStatistics = null;
+
+    private Long logSlowQuery = null;
+
+    private Path profileStatsPath = null;
+
     public String getDatabaseDriver() {
         return this.databaseDriver;
     }
@@ -122,6 +128,33 @@ public class DatabaseConfiguration {
 
     public DatabaseConfiguration withShowSQL(boolean showSQL) {
         this.showSQL = showSQL;
+        return this;
+    }
+
+    public Boolean getGenerateStatistics() {
+        return this.generateStatistics;
+    }
+
+    public DatabaseConfiguration withGenerateStatistics(final Boolean generateStatistics) {
+        this.generateStatistics = generateStatistics;
+        return this;
+    }
+
+    public Long getLogSlowQuery() {
+        return this.logSlowQuery;
+    }
+
+    public DatabaseConfiguration withLogSlowQuery(final Long logSlowQuery) {
+        this.logSlowQuery = logSlowQuery;
+        return this;
+    }
+
+    public Path getProfileStatsPath() {
+        return this.profileStatsPath;
+    }
+
+    public DatabaseConfiguration withProfileStatsPath(final Path profileStatsPath) {
+        this.profileStatsPath = profileStatsPath;
         return this;
     }
 
